@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบสแกนหน้าซอง EMS อัตโนมัติ</title>
+    <!-- Tailwind CSS สำหรับตกแต่งหน้าเว็บ -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS สำหรับ Export ไฟล์ Excel (.xlsx) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Google Fonts: Sarabun -->
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Sarabun', sans-serif; }
+        .editable-cell:focus { outline: 2px solid #2563eb; background-color: #eff6ff; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto space-y-6">
+        <!-- ส่วนหัว -->
+        <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900">📮 ระบบสแกนหน้าซองจดหมาย EMS อัตโนมัติ</h1>
+                <p class="text-sm text-slate-500 mt-1">สกัดข้อมูลผู้รับ ปลายทาง เลข EMS และเลขที่หนังสือ ลงตารางใบนำส่งไปรษณีย์</p>
+            </div>
+            <div class="w-full md:w-auto flex flex-col sm:flex-row gap-2">
+                <input type="password" id="apiKeyInput" placeholder="วาง Gemini API Key ที่นี่..." 
+                    class="px-3 py-2 border border-slate-300 rounded-lg text-sm w-full sm:w-64 focus:outline-none focus:border-blue-500">
+                <button onclick="saveApiKey()" class="bg-slate-800 hover:bg-slate-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition">
+                    บันทึก Key
+                </button>
+            </div>
+        </div>
+
+        <!-- ส่วนอัปโหลดรูปภาพ -->
+        <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+            <label for="imageInput" class="flex flex-col items-center justify-center w-full h-44 border-2 border-dashed border-blue-300 rounded-xl cursor-pointer bg-blue-50/50 hover:bg-blue-50 transition">
+                <div class="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                    <svg class="w-10 h-10 mb-3 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                    <p class="mb-1 text-base font-semibold text-blue-700">คลิกเพื่อถ่ายรูป หรือ เลือกรูปหน้าซองจดหมาย</p>
+                    <p class="text-xs text-slate-500">รองรับการเลือกหลายรูปพร้อมกัน (JPG, PNG)</p>
+                </div>
+                <input id="imageInput" type="file" accept="image/*" multiple class="hidden" onchange="handleFiles(event)" />
+            </label>
+
+            <!-- แถบสถานะการประมวลผล -->
+            <div id="statusBox" class="hidden mt-4 p-4 rounded-lg bg-amber-50 border border-amber-200 flex items-center gap-3">
+                <svg class="animate-spin h-5 w-5 text-amber-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span id="statusText" class="text-sm font-medium text-amber-800">กำลังอ่านข้อมูลจากภาพ...</span>
+            </div>
+        </div>
+
+        <!-- ส่วนตารางแสดงผลและ Export -->
+        <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="p-6 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div>
+                    <h2 class="text-lg font-bold text-slate-800">รายการใบนำส่งไปรษณีย์ (<span id="rowCount">0</span> รายการ)</h2>
+                    <p class="text-xs text-slate-500">* สามารถคลิกที่ข้อความในตารางเพื่อแก้ไขข้อมูลได้ทันที</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="addEmptyRow()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-sm font-medium transition">
+                        + เพิ่มแถวว่าง
+                    </button>
+                    <button onclick="clearTable()" class="bg-red-50 hover:bg-red-100 text-red-600 px-3 py-2 rounded-lg text-sm font-medium transition">
+                        ล้างข้อมูล
+                    </button>
+                    <button onclick="exportToExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium shadow-sm transition flex items-center gap-1.5">
+                        <span>📊 Export Excel (.xlsx)</span>
+                    </button>
+                    <button onclick="exportToCSV()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium shadow-sm transition flex items-center gap-1.5">
+                        <span>📄 Export CSV</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse" id="emsTable">
+                    <thead>
+                        <tr class="bg-slate-50 border-b border-slate-200 text-slate-700 text-sm">
+                            <th class="py-3 px-4 w-16 text-center font-semibold">ลำดับ</th>
+                            <th class="py-3 px-4 font-semibold">ผู้รับ</th>
+                            <th class="py-3 px-4 w-40 font-semibold">ปลายทาง</th>
+                            <th class="py-3 px-4 w-48 font-semibold">เลขที่บริการ (EMS)</th>
+                            <th class="py-3 px-4 w-40 font-semibold">หมายเหตุ (เลขหนังสือ)</th>
+                            <th class="py-3 px-4 w-20 text-center font-semibold">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-slate-200 text-sm">
+                        <tr id="emptyState">
+                            <td colspan="6" class="py-12 text-center text-slate-400">
+                                ยังไม่มีข้อมูล กรุณาอัปโหลดรูปหน้าซองจดหมายด้านบน
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let records = [];
+
+        // โหลด API Key จาก LocalStorage เมื่อเปิดหน้าเว็บ
+        window.onload = () => {
+            const savedKey = localStorage.getItem('gemini_api_key');
+            if (savedKey) {
+                document.getElementById('apiKeyInput').value = savedKey;
+            }
+        };
+
+        function saveApiKey() {
+            const key = document.getElementById('apiKeyInput').value.trim();
+            if (!key) {
+                alert('กรุณากรอก Gemini API Key');
+                return;
+            }
+            localStorage.setItem('gemini_api_key', key);
+            alert('บันทึก API Key เรียบร้อยแล้ว');
+        }
+
+        // แปลงไฟล์รูปภาพเป็น Base64
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.onerror = error => reject(error);
+            });
+        }
+
+        // จัดการเมื่อผู้ใช้เลือกไฟล์
+        async function handleFiles(event) {
+            const files = event.target.files;
+            if (!files.length) return;
+
+            const apiKey = document.getElementById('apiKeyInput').value.trim();
+            if (!apiKey) {
+                alert('กรุณากรอก Gemini API Key ด้านบนก่อนอัปโหลดรูปภาพครับ');
+                event.target.value = '';
+                return;
+            }
+
+            const statusBox = document.getElementById('statusBox');
+            const statusText = document.getElementById('statusText');
+            statusBox.classList.remove('hidden');
+
+            for (let i = 0; i < files.length; i++) {
+                statusText.innerText = `กำลังสแกนซองที่ ${i + 1} จาก ${files.length} (${files[i].name})...`;
+                try {
+                    const base64Data = await fileToBase64(files[i]);
+                    const extracted = await scanEnvelopeWithGemini(base64Data, files[i].type, apiKey);
+                    records.push(extracted);
+                    renderTable();
+                } catch (err) {
+                    console.error(err);
+                    alert(`เกิดข้อผิดพลาดในการอ่านไฟล์ ${files[i].name}: ${err.message}`);
+                }
+            }
+
+            statusBox.classList.add('hidden');
+            event.target.value = ''; // รีเซ็ต input เพื่อให้เลือกไฟล์เดิมซ้ำได้
+        }
+
+        // เรียกใช้ Gemini API เพื่อสกัดข้อมูลจากภาพ
+        async function scanEnvelopeWithGemini(base64Image, mimeType, apiKey) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+
+            const prompt = `
+            คุณคือผู้ช่วยธุรการ กรมธนารักษ์ จงอ่านข้อมูลจากรูปภาพหน้าซองจดหมายราชการนี้ และตอบกลับเป็น JSON เท่านั้น ห้ามมีข้อความอื่นปน
+            รายละเอียดที่ต้องดึง:
+            1. "recipient": ชื่อผู้รับในช่องหน้าต่างซอง (ตัดคำว่า "เรียน" ด้านหน้าออก เช่น "นายกเทศมนตรีตำบลบ้านเพชรภูเขียว")
+            2. "destination": ชื่อจังหวัดปลายทาง (ตัดคำว่า "จังหวัด" ออก เช่น "ชัยภูมิ" หากเป็นกรุงเทพฯ ให้ใส่ "กรุงเทพฯ")
+            3. "ems_number": หมายเลขบาร์โค้ด EMS 13 หลัก (เช่น "EQ 4418 4581 6 TH" หรือ "EQ441845816TH")
+            4. "doc_number": เลขที่หนังสือราชการตรงมุมซ้ายบนใต้ตราครุฑ (มักมีลายมือเขียนต่อท้าย ตัดคำว่า "ที่ กค" ออก ให้เหลือเฉพาะตัวเลขและเครื่องหมายทับ เช่น "0314/19134")
+
+            รูปแบบ JSON ที่ต้องการ:
+            {
+              "recipient": "...",
+              "destination": "...",
+              "ems_number": "...",
+              "doc_number": "..."
+            }
+            `;
+
+            const payload = {
+                contents: [{
+                    parts: [
+                        { text: prompt },
+                        { inline_data: { mime_type: mimeType, data: base64Image } }
+                    ]
+                }],
+                generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: "application/json"
+                }
+            };
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const errData = await response.json();
+                throw new Error(errData.error?.message || 'เชื่อมต่อ Gemini API ไม่สำเร็จ');
+            }
+
+            const data = await response.json();
+            const rawText = data.candidates[0].content.parts[0].text;
+            return JSON.parse(rawText);
+        }
+
+        // แสดงผลข้อมูลในตาราง
+        function renderTable() {
+            const tbody = document.getElementById('tableBody');
+            document.getElementById('rowCount').innerText = records.length;
+
+            if (records.length === 0) {
+                tbody.innerHTML = `
+                    <tr id="emptyState">
+                        <td colspan="6" class="py-12 text-center text-slate-400">
+                            ยังไม่มีข้อมูล กรุณาอัปโหลดรูปหน้าซองจดหมายด้านบน
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            tbody.innerHTML = records.map((item, index) => `
+                <tr class="hover:bg-slate-50 transition">
+                    <td class="py-3 px-4 text-center font-medium text-slate-600">${index + 1}</td>
+                    <td class="py-3 px-4 editable-cell" contenteditable="true" onblur="updateCell(${index}, 'recipient', this.innerText)">${item.recipient || ''}</td>
+                    <td class="py-3 px-4 editable-cell" contenteditable="true" onblur="updateCell(${index}, 'destination', this.innerText)">${item.destination || ''}</td>
+                    <td class="py-3 px-4 font-mono editable-cell" contenteditable="true" onblur="updateCell(${index}, 'ems_number', this.innerText)">${item.ems_number || ''}</td>
+                    <td class="py-3 px-4 font-mono editable-cell" contenteditable="true" onblur="updateCell(${index}, 'doc_number', this.innerText)">${item.doc_number || ''}</td>
+                    <td class="py-3 px-4 text-center">
+                        <button onclick="deleteRow(${index})" class="text-red-500 hover:text-red-700 text-xs font-medium px-2 py-1 rounded hover:bg-red-50">
+                            ลบ
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        // อัปเดตข้อมูลเมื่อมีการแก้ไขในตาราง
+        function updateCell(index, field, value) {
+            records[index][field] = value.trim();
+        }
+
+        function addEmptyRow() {
+            records.push({ recipient: '', destination: '', ems_number: '', doc_number: '' });
+            renderTable();
+        }
+
+        function deleteRow(index) {
+            records.splice(index, 1);
+            renderTable();
+        }
+
+        function clearTable() {
+            if (records.length === 0) return;
+            if (confirm('ต้องการล้างข้อมูลทั้งหมดในตารางใช่หรือไม่?')) {
+                records = [];
+                renderTable();
+            }
+        }
+
+        // เตรียมข้อมูลสำหรับ Export ให้ตรงกับคอลัมน์ใบนำส่ง
+        function getFormattedData() {
+            return records.map((item, idx) => ({
+                'ลำดับ': idx + 1,
+                'ผู้รับ': item.recipient,
+                'ปลายทาง': item.destination,
+                'เลขที่บริการ (EMS)': item.ems_number,
+                'หมายเหตุ': item.doc_number
+            }));
+        }
+
+        // Export เป็น Excel (.xlsx)
+        function exportToExcel() {
+            if (records.length === 0) return alert('ไม่มีข้อมูลสำหรับ Export');
+            const ws = XLSX.utils.json_to_sheet(getFormattedData());
+            
+            // ปรับความกว้างคอลัมน์อัตโนมัติ
+            ws['!cols'] = [
+                { wch: 8 },  // ลำดับ
+                { wch: 40 }, // ผู้รับ
+                { wch: 18 }, // ปลายทาง
+                { wch: 22 }, // EMS
+                { wch: 18 }  // หมายเหตุ
+            ];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "ใบนำส่ง_EMS");
+            const today = new Date().toISOString().slice(0, 10);
+            XLSX.writeFile(wb, `ใบนำส่ง_EMS_${today}.xlsx`);
+        }
+
+        // Export เป็น CSV (รองรับภาษาไทยใน Excel ด้วย UTF-8 BOM)
+        function exportToCSV() {
+            if (records.length === 0) return alert('ไม่มีข้อมูลสำหรับ Export');
+            const data = getFormattedData();
+            const headers = Object.keys(data[0]);
+            const csvRows = [
+                headers.join(','),
+                ...data.map(row => headers.map(field => `"${(row[field] || '').toString().replace(/"/g, '""')}"`).join(','))
+            ];
+            const csvString = '\uFEFF' + csvRows.join('\n');
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            const today = new Date().toISOString().slice(0, 10);
+            link.download = `ใบนำส่ง_EMS_${today}.csv`;
+            link.click();
+        }
+    </script>
+</body>
+</html>
