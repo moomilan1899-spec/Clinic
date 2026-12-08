@@ -3,19 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>สแกนหน้าซอง EMS (Mobile Ready)</title>
+    <title>สแกนหน้าซอง EMS (ไม่ใช้ API Key)</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Html5-QRCode สำหรับยิงบาร์โค้ด EMS -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <!-- Tesseract.js v5 สำหรับอ่านข้อความภาษาไทยในเครื่อง -->
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <!-- SheetJS สำหรับ Export Excel (.xlsx) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <!-- Google Fonts: Sarabun -->
     <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
-        body { 
-            font-family: 'Sarabun', sans-serif; 
+        body {
+            font-family: 'Sarabun', sans-serif;
             -webkit-tap-highlight-color: transparent;
         }
-        /* ป้องกันหน้าจอซูมอัตโนมัติบน iOS เวลากดพิมพ์ */
         input, textarea, [contenteditable] {
             font-size: 16px !important;
         }
@@ -27,102 +30,157 @@
             background-color: #eff6ff;
             border-radius: 6px;
         }
+        #reader video {
+            border-radius: 12px;
+            object-fit: cover;
+        }
     </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen pb-28 md:pb-10">
 
-    <!-- Header พับเก็บช่องตั้งค่า API Key ได้ -->
+    <!-- Header -->
     <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
         <div class="max-w-5xl mx-auto px-4 py-3 flex justify-between items-center">
             <div class="flex items-center gap-2">
                 <span class="text-xl">📮</span>
                 <div>
                     <h1 class="text-base sm:text-lg font-bold leading-tight">สแกนหน้าซอง EMS</h1>
-                    <p class="text-[11px] text-slate-300">ใบนำส่งไปรษณีย์อัตโนมัติ</p>
+                    <p class="text-[11px] text-emerald-400">ทำงานในเครื่อง 100% • ไม่ต้องใช้ API Key</p>
                 </div>
             </div>
-            <button onclick="toggleApiSettings()" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-600 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition">
-                <span id="keyStatusDot" class="w-2 h-2 rounded-full bg-red-500"></span>
-                <span>API Key</span>
-            </button>
-        </div>
-
-        <!-- กล่องกรอก API Key -->
-        <div id="apiSettingsPanel" class="bg-slate-800 border-t border-slate-700 px-4 py-3">
-            <div class="max-w-5xl mx-auto flex flex-col sm:flex-row gap-2">
-                <input type="password" id="apiKeyInput" placeholder="วาง Gemini API Key ที่นี่..." 
-                    class="flex-1 px-3 py-2 rounded-lg text-slate-900 bg-white focus:outline-none">
-                <button onclick="saveApiKey()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg font-medium text-sm transition">
-                    บันทึก Key
-                </button>
-            </div>
+            <span class="text-xs bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-full text-slate-300">
+                ฟรี / Offline OCR
+            </span>
         </div>
     </header>
 
     <main class="max-w-5xl mx-auto p-3 sm:p-6 space-y-4">
 
-        <!-- ปุ่มถ่ายภาพ & เลือกรูปจากคลัง -->
-        <div class="bg-white rounded-2xl shadow-sm p-4 border border-slate-200">
+        <!-- กล่องรับข้อมูลซองใหม่ -->
+        <section class="bg-white rounded-2xl shadow-sm p-4 sm:p-5 border border-slate-200 space-y-4">
+            <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+                <h2 class="font-bold text-slate-800 text-base">📥 สแกนซองใหม่</h2>
+                <button onclick="resetForm()" class="text-xs text-slate-500 hover:text-slate-700 underline">ล้างฟอร์ม</button>
+            </div>
+
+            <!-- ปุ่มเครื่องมือสแกน 2 ตัวหลัก -->
             <div class="grid grid-cols-2 gap-3">
-                <!-- ปุ่มที่ 1: เปิดกล้องหลังมือถือถ่ายรูปทันที -->
-                <label for="cameraInput" class="flex flex-col items-center justify-center p-4 bg-blue-600 active:bg-blue-700 hover:bg-blue-700 text-white rounded-xl cursor-pointer shadow-sm transition text-center">
-                    <svg class="w-8 h-8 mb-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <!-- ปุ่ม 1: ยิงบาร์โค้ด EMS -->
+                <button type="button" onclick="toggleBarcodeScanner()" id="barcodeBtn"
+                    class="flex flex-col items-center justify-center p-3.5 bg-blue-600 active:bg-blue-700 hover:bg-blue-700 text-white rounded-xl shadow-sm transition text-center">
+                    <svg class="w-7 h-7 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"></path>
+                    </svg>
+                    <span class="font-bold text-sm">1. ยิงบาร์โค้ด EMS</span>
+                    <span class="text-[11px] text-blue-100">สแกนสดผ่านกล้อง</span>
+                </button>
+
+                <!-- ปุ่ม 2: ถ่ายรูปอ่านชื่อผู้รับด้วย Tesseract -->
+                <label for="ocrCameraInput"
+                    class="flex flex-col items-center justify-center p-3.5 bg-indigo-600 active:bg-indigo-700 hover:bg-indigo-700 text-white rounded-xl shadow-sm cursor-pointer transition text-center">
+                    <svg class="w-7 h-7 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
                     </svg>
-                    <span class="font-bold text-sm sm:text-base">ถ่ายภาพหน้าซอง</span>
-                    <span class="text-[11px] text-blue-100 mt-0.5">เปิดกล้องหลังทันที</span>
-                    <input id="cameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleFiles(event)" />
-                </label>
-
-                <!-- ปุ่มที่ 2: เลือกรูปจากคลังภาพ (เลือกหลายรูปได้) -->
-                <label for="galleryInput" class="flex flex-col items-center justify-center p-4 bg-slate-50 active:bg-slate-200 hover:bg-slate-100 text-slate-700 border-2 border-dashed border-slate-300 rounded-xl cursor-pointer transition text-center">
-                    <svg class="w-8 h-8 mb-1.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
-                    </svg>
-                    <span class="font-bold text-sm sm:text-base">เลือกรูปจากคลัง</span>
-                    <span class="text-[11px] text-slate-500 mt-0.5">เลือกได้หลายรูปพร้อมกัน</span>
-                    <input id="galleryInput" type="file" accept="image/*" multiple class="hidden" onchange="handleFiles(event)" />
+                    <span class="font-bold text-sm">2. ถ่ายช่องผู้รับ</span>
+                    <span class="text-[11px] text-indigo-100">อ่านชื่อ+จังหวัด (OCR)</span>
+                    <input id="ocrCameraInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleOCRImage(event)" />
                 </label>
             </div>
 
-            <!-- แถบสถานะกำลังประมวลผล -->
-            <div id="statusBox" class="hidden mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-3">
-                <svg class="animate-spin h-5 w-5 text-amber-600 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                </svg>
-                <span id="statusText" class="text-sm font-medium text-amber-800">กำลังย่อภาพและส่งสแกน...</span>
+            <!-- ปุ่มเสริม: เลือกรูปจากคลังภาพ (สำหรับ OCR) -->
+            <div class="text-center">
+                <label for="ocrGalleryInput" class="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-blue-600 cursor-pointer py-1 px-3 rounded-lg bg-slate-50 border border-slate-200">
+                    <span>🖼️ หรือเลือกรูปหน้าซองจากคลังภาพเพื่อทำ OCR</span>
+                    <input id="ocrGalleryInput" type="file" accept="image/*" class="hidden" onchange="handleOCRImage(event)" />
+                </label>
             </div>
-        </div>
 
-        <!-- หัวข้อรายการ & ปุ่มจัดการ -->
-        <div class="flex justify-between items-center px-1">
+            <!-- พื้นที่กล้องสแกนบาร์โค้ด -->
+            <div id="scannerContainer" class="hidden space-y-2 bg-slate-900 p-3 rounded-xl">
+                <div class="flex justify-between items-center text-white text-xs px-1">
+                    <span>📷 เล็งเส้นบาร์โค้ด EMS ให้อยู่ในกรอบ</span>
+                    <button type="button" onclick="stopBarcodeScanner()" class="bg-red-500 hover:bg-red-600 text-white px-2.5 py-1 rounded-lg font-medium">
+                        ปิดกล้อง
+                    </button>
+                </div>
+                <div id="reader" class="w-full overflow-hidden rounded-lg"></div>
+            </div>
+
+            <!-- แถบสถานะ OCR -->
+            <div id="ocrStatusBox" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-1.5">
+                <div class="flex items-center justify-between text-xs font-semibold text-amber-800">
+                    <span id="ocrStatusText">กำลังเตรียมระบบอ่านภาษาไทย...</span>
+                    <span id="ocrPercent">0%</span>
+                </div>
+                <div class="w-full bg-amber-200 rounded-full h-2 overflow-hidden">
+                    <div id="ocrProgressBar" class="bg-amber-600 h-2 rounded-full transition-all duration-200" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- ฟอร์มตรวจสอบและกรอกข้อมูลก่อนบันทึก -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">เลขที่บริการ (EMS)</label>
+                    <input type="text" id="inputEms" placeholder="เช่น EQ 4418 4581 6 TH"
+                        class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-blue-700 focus:outline-none focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุ (เลขหนังสือ)</label>
+                    <div class="flex gap-1.5">
+                        <input type="text" id="inputDocPrefix" value="0314/" title="เลขนำหน้า"
+                            class="w-20 px-2 py-2 border border-slate-300 rounded-xl font-mono text-center bg-slate-50 text-slate-600 focus:outline-none focus:border-blue-500">
+                        <input type="text" id="inputDocNum" inputmode="numeric" placeholder="เลขท้าย เช่น 19134"
+                            class="flex-1 px-3 py-2 border border-slate-300 rounded-xl font-mono focus:outline-none focus:border-blue-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">ผู้รับ</label>
+                    <input type="text" id="inputRecipient" placeholder="เช่น นายกเทศมนตรีตำบลบ้านเพชรภูเขียว"
+                        class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:border-blue-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">ปลายทาง (จังหวัด)</label>
+                    <input type="text" id="inputDestination" placeholder="เช่น ชัยภูมิ"
+                        class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:border-blue-500">
+                </div>
+            </div>
+
+            <!-- กล่องแสดงข้อความดิบจาก OCR (พับเก็บได้ เผื่ออยากก๊อปปี้ข้อความบางส่วน) -->
+            <details id="rawOcrDetails" class="hidden text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                <summary class="cursor-pointer font-semibold text-slate-600">ดูข้อความทั้งหมดที่ OCR อ่านได้</summary>
+                <pre id="rawOcrText" class="mt-2 whitespace-pre-wrap text-slate-600 font-sans text-xs"></pre>
+            </details>
+
+            <!-- ปุ่มบันทึกลงตาราง -->
+            <button type="button" onclick="addRecordFromForm()"
+                class="w-full py-3 bg-emerald-600 active:bg-emerald-700 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition text-base">
+                + เพิ่มลงรายการใบนำส่ง
+            </button>
+        </section>
+
+        <!-- หัวข้อรายการที่บันทึกไว้ -->
+        <div class="flex justify-between items-center px-1 pt-2">
             <div>
                 <h2 class="text-base sm:text-lg font-bold text-slate-800">
-                    รายการที่สแกน (<span id="rowCount" class="text-blue-600">0</span>)
+                    รายการใบนำส่ง (<span id="rowCount" class="text-blue-600">0</span> รายการ)
                 </h2>
-                <p class="text-xs text-slate-500">แตะที่ข้อความเพื่อแก้ไขได้ทันที</p>
+                <p class="text-xs text-slate-500">แตะข้อความในรายการเพื่อแก้ไขได้ทันที</p>
             </div>
-            <div class="flex gap-2">
-                <button onclick="addEmptyRow()" class="bg-white border border-slate-300 active:bg-slate-100 text-slate-700 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium shadow-sm">
-                    + เพิ่มแถว
-                </button>
-                <button onclick="clearTable()" class="bg-red-50 border border-red-200 active:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium">
-                    ล้างหมด
-                </button>
-            </div>
+            <button onclick="clearTable()" class="bg-red-50 border border-red-200 active:bg-red-100 text-red-600 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium">
+                ล้างทั้งหมด
+            </button>
         </div>
 
         <!-- สถานะว่าง -->
-        <div id="emptyState" class="bg-white rounded-2xl p-10 text-center border border-slate-200 text-slate-400">
-            <p class="text-sm">ยังไม่มีรายการ กรุณากดถ่ายภาพหรือเลือกรูปหน้าซองด้านบน</p>
+        <div id="emptyState" class="bg-white rounded-2xl p-8 text-center border border-slate-200 text-slate-400">
+            <p class="text-sm">ยังไม่มีรายการ เริ่มยิงบาร์โค้ดหรือถ่ายรูปหน้าซองด้านบนได้เลย</p>
         </div>
 
-        <!-- มุมมองแบบการ์ด (แสดงเฉพาะบนมือถือ) -->
+        <!-- มุมมองแบบการ์ด (มือถือ) -->
         <div id="mobileCardList" class="space-y-3 md:hidden"></div>
 
-        <!-- มุมมองแบบตาราง (แสดงเฉพาะบนจอแท็บเล็ต/คอมพิวเตอร์) -->
+        <!-- มุมมองแบบตาราง (คอมพิวเตอร์/แท็บเล็ต) -->
         <div id="desktopTableContainer" class="hidden md:block bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
@@ -132,7 +190,7 @@
                             <th class="py-3 px-4 font-semibold">ผู้รับ</th>
                             <th class="py-3 px-4 w-36 font-semibold">ปลายทาง</th>
                             <th class="py-3 px-4 w-44 font-semibold">เลขที่บริการ (EMS)</th>
-                            <th class="py-3 px-4 w-36 font-semibold">หมายเหตุ (เลขหนังสือ)</th>
+                            <th class="py-3 px-4 w-36 font-semibold">หมายเหตุ</th>
                             <th class="py-3 px-4 w-16 text-center font-semibold">ลบ</th>
                         </tr>
                     </thead>
@@ -152,7 +210,7 @@
         </div>
     </main>
 
-    <!-- แถบปุ่ม Export ติดขอบล่างสำหรับมือถือ (Sticky Bottom Bar) -->
+    <!-- แถบปุ่ม Export ติดขอบล่างสำหรับมือถือ -->
     <div class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] z-30">
         <div class="grid grid-cols-2 gap-2.5 max-w-5xl mx-auto">
             <button onclick="exportToCSV()" class="bg-blue-600 active:bg-blue-700 text-white py-3 rounded-xl text-sm font-bold shadow-sm">
@@ -165,145 +223,288 @@
     </div>
 
     <script>
-        let records = [];
+        // รายชื่อ 77 จังหวัด สำหรับจับคู่ปลายทางให้แม่นยำขึ้น
+        const THAI_PROVINCES = [
+            "กรุงเทพมหานคร", "กระบี่", "กาญจนบุรี", "กาฬสินธุ์", "กำแพงเพชร", "ขอนแก่น", "จันทบุรี", "ฉะเชิงเทรา",
+            "ชลบุรี", "ชัยนาท", "ชัยภูมิ", "ชุมพร", "เชียงราย", "เชียงใหม่", "ตรัง", "ตราด", "ตาก", "นครนายก",
+            "นครปฐม", "นครพนม", "นครราชสีมา", "นครศรีธรรมราช", "นครสวรรค์", "นนทบุรี", "นราธิวาส", "น่าน",
+            "บึงกาฬ", "บุรีรัมย์", "ปทุมธานี", "ประจวบคีรีขันธ์", "ปราจีนบุรี", "ปัตตานี", "พระนครศรีอยุธยา",
+            "พะเยา", "พังงา", "พัทลุง", "พิจิตร", "พิษณุโลก", "เพชรบุรี", "เพชรบูรณ์", "แพร่", "ภูเก็ต",
+            "มหาสารคาม", "มุกดาหาร", "แม่ฮ่องสอน", "ยโสธร", "ยะลา", "ร้อยเอ็ด", "ระนอง", "ระยอง", "ราชบุรี",
+            "ลพบุรี", "ลำปาง", "ลำพูน", "เลย", "ศรีสะเกษ", "สกลนคร", "สงขลา", "สตูล", "สมุทรปราการ",
+            "สมุทรสงคราม", "สมุทรสาคร", "สระแก้ว", "สระบุรี", "สิงห์บุรี", "สุโขทัย", "สุพรรณบุรี", "สุราษฎร์ธานี",
+            "สุรินทร์", "หนองคาย", "หนองบัวลำภู", "อ่างทอง", "อำนาจเจริญ", "อุดรธานี", "อุตรดิตถ์", "อุทัยธานี", "อุบลราชธานี"
+        ];
 
+        let records = [];
+        let html5QrCode = null;
+        let isScanning = false;
+        let tesseractWorker = null;
+
+        // โหลดข้อมูลเก่าที่เคยสแกนค้างไว้จาก LocalStorage
         window.onload = () => {
-            const savedKey = localStorage.getItem('gemini_api_key');
-            if (savedKey) {
-                document.getElementById('apiKeyInput').value = savedKey;
-                document.getElementById('apiSettingsPanel').classList.add('hidden');
-                document.getElementById('keyStatusDot').classList.replace('bg-red-500', 'bg-emerald-400');
+            const savedRecords = localStorage.getItem('ems_records_v2');
+            if (savedRecords) {
+                try { records = JSON.parse(savedRecords); } catch (e) {}
+            }
+            const savedPrefix = localStorage.getItem('ems_doc_prefix');
+            if (savedPrefix !== null) {
+                document.getElementById('inputDocPrefix').value = savedPrefix;
             }
             renderAll();
         };
 
-        function toggleApiSettings() {
-            document.getElementById('apiSettingsPanel').classList.toggle('hidden');
+        function saveToStorage() {
+            localStorage.setItem('ems_records_v2', JSON.stringify(records));
         }
 
-        function saveApiKey() {
-            const key = document.getElementById('apiKeyInput').value.trim();
-            if (!key) {
-                alert('กรุณากรอก Gemini API Key');
+        // ==================== 1. ระบบสแกนบาร์โค้ด EMS ====================
+        function formatEmsCode(code) {
+            const clean = code.replace(/\s+/g, '').toUpperCase();
+            // จัดรูปแบบ 13 หลัก เช่น EQ441845816TH -> EQ 4418 4581 6 TH
+            const match = clean.match(/^([A-Z]{2})(\d{4})(\d{4})(\d)([A-Z]{2})$/);
+            if (match) {
+                return `${match[1]} ${match[2]} ${match[3]} ${match[4]} ${match[5]}`;
+            }
+            return clean;
+        }
+
+        async function toggleBarcodeScanner() {
+            if (isScanning) {
+                await stopBarcodeScanner();
                 return;
             }
-            localStorage.setItem('gemini_api_key', key);
-            document.getElementById('keyStatusDot').classList.replace('bg-red-500', 'bg-emerald-400');
-            document.getElementById('apiSettingsPanel').classList.add('hidden');
-            alert('บันทึก API Key เรียบร้อยแล้ว');
+            startBarcodeScanner();
         }
 
-        // ย่อขนาดและบีบอัดภาพก่อนส่ง API (ช่วยให้เร็วมากบนมือถือ)
-        function compressImage(file, maxWidth = 1600, quality = 0.8) {
+        async function startBarcodeScanner() {
+            const container = document.getElementById('scannerContainer');
+            container.classList.remove('hidden');
+
+            try {
+                if (!html5QrCode) {
+                    html5QrCode = new Html5Qrcode("reader", {
+                        formatsToSupport: [
+                            Html5QrcodeSupportedFormats.CODE_128,
+                            Html5QrcodeSupportedFormats.CODE_39,
+                            Html5QrcodeSupportedFormats.EAN_13
+                        ]
+                    });
+                }
+
+                isScanning = true;
+                await html5QrCode.start(
+                    { facingMode: "environment" },
+                    {
+                        fps: 10,
+                        qrbox: { width: 280, height: 110 }
+                    },
+                    (decodedText) => {
+                        // สั่นเตือนเมื่อสแกนติด
+                        if (navigator.vibrate) navigator.vibrate(100);
+                        document.getElementById('inputEms').value = formatEmsCode(decodedText);
+                        stopBarcodeScanner();
+                    },
+                    () => {} // ข้าม error ระหว่างกำลังโฟกัส
+                );
+            } catch (err) {
+                isScanning = false;
+                container.classList.add('hidden');
+                alert("ไม่สามารถเปิดกล้องสแกนบาร์โค้ดได้ กรุณาตรวจสอบสิทธิ์การใช้กล้องและเปิดผ่าน HTTPS ครับ\n(" + err + ")");
+            }
+        }
+
+        async function stopBarcodeScanner() {
+            if (html5QrCode && isScanning) {
+                try {
+                    await html5QrCode.stop();
+                } catch (e) {}
+            }
+            isScanning = false;
+            document.getElementById('scannerContainer').classList.add('hidden');
+        }
+
+        // ==================== 2. ระบบ OCR ด้วย Tesseract.js ====================
+        // แปลงภาพเป็นขาว-ดำและเพิ่มความคมชัด ช่วยให้ Tesseract อ่านภาษาไทยแม่นขึ้น
+        function preprocessImageForOCR(file) {
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.readAsDataURL(file);
-                reader.onload = (event) => {
+                reader.onload = (e) => {
                     const img = new Image();
-                    img.src = event.target.result;
+                    img.src = e.target.result;
                     img.onload = () => {
                         const canvas = document.createElement('canvas');
-                        let width = img.width;
-                        let height = img.height;
-
-                        if (width > maxWidth) {
-                            height = Math.round((height * maxWidth) / width);
-                            width = maxWidth;
+                        const maxWidth = 1500;
+                        let w = img.width;
+                        let h = img.height;
+                        if (w > maxWidth) {
+                            h = Math.round((h * maxWidth) / w);
+                            w = maxWidth;
                         }
-
-                        canvas.width = width;
-                        canvas.height = height;
+                        canvas.width = w;
+                        canvas.height = h;
                         const ctx = canvas.getContext('2d');
-                        ctx.drawImage(img, 0, 0, width, height);
+                        ctx.drawImage(img, 0, 0, w, h);
 
-                        const dataUrl = canvas.toDataURL('image/jpeg', quality);
-                        resolve(dataUrl.split(',')[1]);
+                        // ปรับเป็น Grayscale + เพิ่ม Contrast เล็กน้อย
+                        const imageData = ctx.getImageData(0, 0, w, h);
+                        const data = imageData.data;
+                        const contrast = 1.25;
+                        const intercept = 128 * (1 - contrast);
+
+                        for (let i = 0; i < data.length; i += 4) {
+                            const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                            const adjusted = Math.min(255, Math.max(0, gray * contrast + intercept));
+                            data[i] = data[i + 1] = data[i + 2] = adjusted;
+                        }
+                        ctx.putImageData(imageData, 0, 0);
+                        resolve(canvas.toDataURL('image/jpeg', 0.9));
                     };
-                    img.onerror = (err) => reject(err);
+                    img.onerror = reject;
                 };
-                reader.onerror = (err) => reject(err);
+                reader.onerror = reject;
             });
         }
 
-        async function handleFiles(event) {
-            const files = event.target.files;
-            if (!files.length) return;
+        async function handleOCRImage(event) {
+            const file = event.target.files[0];
+            if (!file) return;
 
-            const apiKey = document.getElementById('apiKeyInput').value.trim();
-            if (!apiKey) {
-                document.getElementById('apiSettingsPanel').classList.remove('hidden');
-                alert('กรุณากรอกและบันทึก Gemini API Key ด้านบนก่อนใช้งานครับ');
+            const statusBox = document.getElementById('ocrStatusBox');
+            const statusText = document.getElementById('ocrStatusText');
+            const percentText = document.getElementById('ocrPercent');
+            const progressBar = document.getElementById('ocrProgressBar');
+
+            statusBox.classList.remove('hidden');
+            statusText.innerText = "กำลังปรับความคมชัดของภาพ...";
+            percentText.innerText = "10%";
+            progressBar.style.width = "10%";
+
+            try {
+                const processedDataUrl = await preprocessImageForOCR(file);
+
+                if (!tesseractWorker) {
+                    statusText.innerText = "กำลังโหลดโมเดลภาษาไทย (ครั้งแรกอาจใช้เวลา 5-15 วินาที)...";
+                    tesseractWorker = await Tesseract.createWorker('tha+eng', 1, {
+                        logger: m => {
+                            if (m.status === 'recognizing text') {
+                                const pct = Math.round(m.progress * 100);
+                                statusText.innerText = "กำลังอ่านข้อความภาษาไทย...";
+                                percentText.innerText = `${pct}%`;
+                                progressBar.style.width = `${pct}%`;
+                            } else if (m.status === 'loading language traineddata') {
+                                const pct = Math.round(m.progress * 100);
+                                percentText.innerText = `${pct}%`;
+                                progressBar.style.width = `${pct}%`;
+                            }
+                        }
+                    });
+                }
+
+                const { data: { text } } = await tesseractWorker.recognize(processedDataUrl);
+
+                // แสดงข้อความดิบในกล่องพับเก็บ
+                document.getElementById('rawOcrDetails').classList.remove('hidden');
+                document.getElementById('rawOcrText').innerText = text.trim() || "(ไม่พบข้อความ)";
+
+                // แยกชื่อผู้รับ ปลายทาง และเลข EMS (ถ้าอ่านติดมาด้วย)
+                parseOcrText(text);
+
+            } catch (err) {
+                console.error(err);
+                alert("เกิดข้อผิดพลาดในการอ่านภาพ: " + err.message);
+            } finally {
+                statusBox.classList.add('hidden');
                 event.target.value = '';
+            }
+        }
+
+        function parseOcrText(rawText) {
+            // ทำความสะอาดช่องว่างระหว่างตัวอักษรไทยที่ Tesseract ชอบแทรกเข้ามา
+            const lines = rawText
+                .split('\n')
+                .map(l => l.trim())
+                .filter(l => l.length > 2);
+
+            const fullTextNoSpace = rawText.replace(/\s+/g, '');
+
+            // 1. ค้นหาจังหวัดปลายทางจากรายชื่อ 77 จังหวัด
+            let foundProvince = "";
+            if (fullTextNoSpace.includes("กรุงเทพ")) {
+                foundProvince = "กรุงเทพฯ";
+            } else {
+                for (const prov of THAI_PROVINCES) {
+                    if (fullTextNoSpace.includes(prov)) {
+                        foundProvince = prov;
+                        break;
+                    }
+                }
+            }
+            if (foundProvince) {
+                document.getElementById('inputDestination').value = foundProvince;
+            }
+
+            // 2. ค้นหาชื่อผู้รับ (เน้นบรรทัดที่มีคำว่า "เรียน" หรือตำแหน่งราชการ)
+            let foundRecipient = "";
+            const recipientLine = lines.find(l => /เรียน|นายก|ผู้ว่า|ผู้อำนวยการ|หัวหน้า|ปลัด|ธนารักษ์|เทศบาล|องค์การบริหาร/.test(l));
+            if (recipientLine) {
+                foundRecipient = recipientLine
+                    .replace(/^.*เรียน\s*/i, '')
+                    .replace(/([ก-๛])\s+([ก-๛])/g, '$1$2') // ลดช่องว่างแปลกๆ ระหว่างอักษรไทย
+                    .trim();
+            } else if (lines.length > 0) {
+                foundRecipient = lines[0].replace(/([ก-๛])\s+([ก-๛])/g, '$1$2').trim();
+            }
+
+            if (foundRecipient) {
+                document.getElementById('inputRecipient').value = foundRecipient;
+            }
+
+            // 3. หากยังไม่ได้ยิงบาร์โค้ด แต่ OCR บังเอิญอ่านเลข EMS ติดมาด้วย ให้ดึงมาใส่ให้
+            if (!document.getElementById('inputEms').value.trim()) {
+                const emsMatch = rawText.toUpperCase().match(/[A-Z]{2}\s*\d{4}\s*\d{4}\s*\d\s*TH/);
+                if (emsMatch) {
+                    document.getElementById('inputEms').value = formatEmsCode(emsMatch[0]);
+                }
+            }
+        }
+
+        // ==================== 3. จัดการข้อมูลและตาราง ====================
+        function addRecordFromForm() {
+            const ems = document.getElementById('inputEms').value.trim();
+            const recipient = document.getElementById('inputRecipient').value.trim();
+            const destination = document.getElementById('inputDestination').value.trim();
+            const prefix = document.getElementById('inputDocPrefix').value.trim();
+            const docNum = document.getElementById('inputDocNum').value.trim();
+
+            if (!ems && !recipient) {
+                alert('กรุณาสแกนบาร์โค้ด EMS หรือกรอกชื่อผู้รับอย่างน้อย 1 ช่องครับ');
                 return;
             }
 
-            const statusBox = document.getElementById('statusBox');
-            const statusText = document.getElementById('statusText');
-            statusBox.classList.remove('hidden');
+            // จำค่า prefix ไว้ใช้ซองถัดไป
+            localStorage.setItem('ems_doc_prefix', prefix);
+            const fullDocNumber = docNum ? `${prefix}${docNum}` : '';
 
-            for (let i = 0; i < files.length; i++) {
-                statusText.innerText = `กำลังสแกนซองที่ ${i + 1} / ${files.length}...`;
-                try {
-                    const base64Data = await compressImage(files[i]);
-                    const extracted = await scanEnvelopeWithGemini(base64Data, 'image/jpeg', apiKey);
-                    records.push(extracted);
-                    renderAll();
-                } catch (err) {
-                    console.error(err);
-                    alert(`อ่านภาพไม่สำเร็จ (${files[i].name}): ${err.message}`);
-                }
-            }
-
-            statusBox.classList.add('hidden');
-            event.target.value = '';
-        }
-
-        async function scanEnvelopeWithGemini(base64Image, mimeType, apiKey) {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
-
-            const prompt = `
-            คุณคือผู้ช่วยธุรการ จงอ่านข้อมูลจากรูปภาพหน้าซองจดหมายราชการนี้ และตอบกลับเป็น JSON เท่านั้น ห้ามมีข้อความอื่นปน
-            รายละเอียดที่ต้องดึง:
-            1. "recipient": ชื่อผู้รับในช่องหน้าต่างซอง (ตัดคำว่า "เรียน" ด้านหน้าออก เช่น "นายกเทศมนตรีตำบลบ้านเพชรภูเขียว")
-            2. "destination": ชื่อจังหวัดปลายทาง (ตัดคำว่า "จังหวัด" ออก เช่น "ชัยภูมิ" หากเป็นกรุงเทพฯ ให้ใส่ "กรุงเทพฯ")
-            3. "ems_number": หมายเลขบาร์โค้ด EMS 13 หลัก (เช่น "EQ 4418 4581 6 TH")
-            4. "doc_number": เลขที่หนังสือราชการตรงมุมซ้ายบนใต้ตราครุฑ (มักมีลายมือเขียนต่อท้าย ตัดคำว่า "ที่ กค" ออก ให้เหลือเฉพาะตัวเลขและเครื่องหมายทับ เช่น "0314/19134")
-
-            รูปแบบ JSON:
-            {
-              "recipient": "...",
-              "destination": "...",
-              "ems_number": "...",
-              "doc_number": "..."
-            }
-            `;
-
-            const payload = {
-                contents: [{
-                    parts: [
-                        { text: prompt },
-                        { inline_data: { mime_type: mimeType, data: base64Image } }
-                    ]
-                }],
-                generationConfig: {
-                    temperature: 0.1,
-                    responseMimeType: "application/json"
-                }
-            };
-
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
+            records.push({
+                recipient,
+                destination,
+                ems_number: ems,
+                doc_number: fullDocNumber
             });
 
-            if (!response.ok) {
-                const errData = await response.json();
-                throw new Error(errData.error?.message || 'เชื่อมต่อ Gemini API ไม่สำเร็จ');
-            }
+            saveToStorage();
+            renderAll();
+            resetForm();
+        }
 
-            const data = await response.json();
-            return JSON.parse(data.candidates[0].content.parts[0].text);
+        function resetForm() {
+            document.getElementById('inputEms').value = '';
+            document.getElementById('inputRecipient').value = '';
+            document.getElementById('inputDestination').value = '';
+            document.getElementById('inputDocNum').value = '';
+            document.getElementById('rawOcrDetails').classList.add('hidden');
         }
 
         function renderAll() {
@@ -325,10 +526,10 @@
             desktopTable.classList.remove('md:hidden');
             desktopTable.classList.add('md:block');
 
-            // 1. เรนเดอร์แบบการ์ดสำหรับมือถือ
+            // มุมมองการ์ด (มือถือ)
             mobileList.innerHTML = records.map((item, idx) => `
-                <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-2.5">
-                    <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+                <div class="bg-white rounded-xl p-4 shadow-sm border border-slate-200 space-y-2">
+                    <div class="flex justify-between items-center border-b border-slate-100 pb-1.5">
                         <span class="text-xs font-bold bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full">ลำดับที่ ${idx + 1}</span>
                         <button onclick="deleteRow(${idx})" class="text-xs text-red-500 font-medium px-2 py-1 rounded hover:bg-red-50">ลบรายการ</button>
                     </div>
@@ -336,7 +537,7 @@
                         <label class="text-[11px] text-slate-400 block">ผู้รับ</label>
                         <div contenteditable="true" onblur="updateCell(${idx}, 'recipient', this.innerText)" class="editable-field font-semibold text-slate-800 py-0.5">${item.recipient || ''}</div>
                     </div>
-                    <div class="grid grid-cols-2 gap-2 pt-1">
+                    <div class="grid grid-cols-2 gap-2">
                         <div>
                             <label class="text-[11px] text-slate-400 block">ปลายทาง</label>
                             <div contenteditable="true" onblur="updateCell(${idx}, 'destination', this.innerText)" class="editable-field text-slate-700 py-0.5">${item.destination || ''}</div>
@@ -353,7 +554,7 @@
                 </div>
             `).join('');
 
-            // 2. เรนเดอร์แบบตารางสำหรับคอมพิวเตอร์
+            // มุมมองตาราง (คอมพิวเตอร์)
             desktopBody.innerHTML = records.map((item, idx) => `
                 <tr class="hover:bg-slate-50">
                     <td class="py-3 px-4 text-center font-medium text-slate-600">${idx + 1}</td>
@@ -370,15 +571,12 @@
 
         function updateCell(index, field, value) {
             records[index][field] = value.trim();
-        }
-
-        function addEmptyRow() {
-            records.push({ recipient: '', destination: '', ems_number: '', doc_number: '' });
-            renderAll();
+            saveToStorage();
         }
 
         function deleteRow(index) {
             records.splice(index, 1);
+            saveToStorage();
             renderAll();
         }
 
@@ -386,10 +584,12 @@
             if (records.length === 0) return;
             if (confirm('ต้องการล้างข้อมูลทั้งหมดใช่หรือไม่?')) {
                 records = [];
+                saveToStorage();
                 renderAll();
             }
         }
 
+        // ==================== 4. Export Excel & CSV ====================
         function getFormattedData() {
             return records.map((item, idx) => ({
                 'ลำดับ': idx + 1,
